@@ -1,4 +1,4 @@
-//! Command name indexer (`$PATH` executables, Bash builtins, and aliases).
+//! Command name indexer (`$PATH` executables plus the names Bash itself resolves).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
@@ -34,7 +34,10 @@ pub struct CommandMatch {
 /// Snapshot of known executable command names and history frequency weights.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandIndex {
+    /// Sorted union of `path_names` and `shell_names`.
     commands: Vec<String>,
+    path_names: BTreeSet<String>,
+    shell_names: BTreeSet<String>,
     frequencies: HashMap<String, usize>,
 }
 
@@ -51,38 +54,75 @@ impl CommandIndex {
     where
         I: IntoIterator<Item = String>,
     {
-        let set: BTreeSet<String> = commands.into_iter().filter(|c| !c.is_empty()).collect();
-        Self {
-            commands: set.into_iter().collect(),
+        let mut index = Self {
+            path_names: commands.into_iter().filter(|c| !c.is_empty()).collect(),
             frequencies,
-        }
+            ..Self::default()
+        };
+        index.rebuild();
+        index
     }
 
-    /// Scans `$PATH` entries combined with Bash builtins, aliases, and history frequencies.
+    /// Scans `$PATH` entries combined with Bash builtins and history frequencies.
+    ///
+    /// Aliases and functions arrive later through [`Self::set_shell_names`], once
+    /// Bash has sourced the user's startup files.
     #[must_use]
-    pub fn from_env_path(
-        path_var: Option<&OsStr>,
-        aliases: &[String],
-        frequencies: HashMap<String, usize>,
-    ) -> Self {
+    pub fn from_env_path(path_var: Option<&OsStr>, frequencies: HashMap<String, usize>) -> Self {
+        let mut index = Self {
+            shell_names: BASH_BUILTINS.iter().map(ToString::to_string).collect(),
+            frequencies,
+            ..Self::default()
+        };
+        index.set_path(path_var);
+        index
+    }
+
+    /// Rescans executables after `$PATH` changed inside the wrapped shell.
+    pub fn set_path(&mut self, path_var: Option<&OsStr>) {
         let mut names = BTreeSet::new();
-        for builtin in BASH_BUILTINS {
-            names.insert(builtin.to_string());
-        }
-        for alias in aliases {
-            if !alias.is_empty() {
-                names.insert(alias.clone());
-            }
-        }
         if let Some(raw_path) = path_var {
             for dir in env::split_paths(raw_path) {
                 collect_executables_in_dir(&dir, &mut names);
             }
         }
-        Self {
-            commands: names.into_iter().collect(),
-            frequencies,
+        self.path_names = names;
+        self.rebuild();
+    }
+
+    /// Replaces the aliases, functions, builtins, and keywords reported by Bash.
+    pub fn set_shell_names<I>(&mut self, names: I)
+    where
+        I: IntoIterator<Item = String>,
+    {
+        self.shell_names = names.into_iter().filter(|n| !n.is_empty()).collect();
+        self.rebuild();
+    }
+
+    fn rebuild(&mut self) {
+        self.commands = self.path_names.union(&self.shell_names).cloned().collect();
+    }
+
+    /// Returns `true` if `name` is a command Bash can resolve.
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool {
+        self.path_names.contains(name) || self.shell_names.contains(name)
+    }
+
+    /// Returns the correction for a finished command word, or `None` when the
+    /// word is a known command or no single correction stands out.
+    #[must_use]
+    pub fn correct(&self, word: &str) -> Option<String> {
+        // Names starting with `_` are not reported by Bash, so they may well exist.
+        if word.starts_with('_') || self.contains(word) {
+            return None;
         }
+        let matches = self.suggest(word, 2);
+        let best = matches.first()?;
+        let ambiguous_prefix = !best.is_typo
+            && !self.frequencies.contains_key(&best.name)
+            && matches.get(1).is_some_and(|next| !next.is_typo);
+        (!ambiguous_prefix).then(|| best.name.clone())
     }
 
     /// Updates history frequency weights used to break equal-score ties.
@@ -123,7 +163,11 @@ impl CommandIndex {
         let mut matches = Vec::new();
         for cmd in &self.commands {
             if let Some(cost) = distance::score(query, cmd) {
-                if cost > 0.1 && query_chars < 2 {
+                // One letter says too little: skip typo fixes, and complete only to
+                // commands the user has run before.
+                if query_chars < 2
+                    && (cost > 0.1 || (cost > 0.0 && !self.frequencies.contains_key(cmd)))
+                {
                     continue;
                 }
                 matches.push(CommandMatch {
@@ -234,6 +278,64 @@ mod tests {
 
         let q_matches = index.suggest("q", MAX_COMMAND_CANDIDATES);
         assert_eq!(q_matches, Vec::<CommandMatch>::new());
+    }
+
+    #[test]
+    fn single_char_query_completes_only_to_used_commands() {
+        let mut index = CommandIndex::from_parts(
+            ["e2freefrag", "echo", "w", "watch"]
+                .into_iter()
+                .map(ToString::to_string),
+            HashMap::new(),
+        );
+        assert_eq!(index.suggest("e", MAX_COMMAND_CANDIDATES), []);
+        assert_eq!(
+            index
+                .suggest("w", MAX_COMMAND_CANDIDATES)
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
+            ["w"]
+        );
+
+        index.record_usage("echo");
+        assert_eq!(
+            index
+                .suggest("e", MAX_COMMAND_CANDIDATES)
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
+            ["echo"]
+        );
+    }
+
+    #[test]
+    fn shell_names_are_known_commands_and_follow_unalias() {
+        let mut index =
+            CommandIndex::from_parts(["git", "ld"].map(ToString::to_string), HashMap::new());
+        assert_eq!(index.correct("ll").as_deref(), Some("ld"));
+
+        index.set_shell_names(["ll", "deploy"].map(ToString::to_string));
+        assert_eq!(index.correct("ll"), None);
+        assert_eq!(index.correct("delpoy").as_deref(), Some("deploy"));
+        assert_eq!(index.correct("gti").as_deref(), Some("git"));
+
+        index.set_shell_names(Vec::new());
+        assert_eq!(index.correct("ll").as_deref(), Some("ld"));
+    }
+
+    #[test]
+    fn correct_ignores_ambiguous_prefixes_and_private_names() {
+        let mut index = CommandIndex::from_parts(
+            ["docker", "dockerd", "systemctl"].map(ToString::to_string),
+            HashMap::new(),
+        );
+        assert_eq!(index.correct("docke"), None);
+        assert_eq!(index.correct("systemct").as_deref(), Some("systemctl"));
+        assert_eq!(index.correct("_dockr"), None);
+
+        index.record_usage("docker");
+        assert_eq!(index.correct("docke").as_deref(), Some("docker"));
     }
 
     #[test]

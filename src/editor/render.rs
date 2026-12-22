@@ -116,14 +116,22 @@ pub fn format_ghost_preview(kind: &SuggestionKind) -> String {
         SuggestionKind::TypoFix {
             replacement,
             destructive,
-        } => {
-            let safe = sanitize_display(replacement);
-            if *destructive {
-                format!("  ⚠ {safe}")
-            } else {
-                format!("  ↳ {safe}")
-            }
-        }
+        } => fix_label(None, replacement, *destructive),
+        SuggestionKind::EarlierFix {
+            original,
+            replacement,
+            destructive,
+        } => fix_label(Some(original), replacement, *destructive),
+    }
+}
+
+/// Labels a typo fix; `original` names the word when it is not the one under the cursor.
+fn fix_label(original: Option<&str>, replacement: &str, destructive: bool) -> String {
+    let mark = if destructive { '⚠' } else { '↳' };
+    let safe = sanitize_display(replacement);
+    match original {
+        Some(word) => format!("  {mark} {} → {safe}", sanitize_display(word)),
+        None => format!("  {mark} {safe}"),
     }
 }
 
@@ -256,16 +264,9 @@ fn render_ghost_segment(
             }
             (format!("\x1b[90m{clipped}\x1b[0m"), cols)
         }
-        SuggestionKind::TypoFix {
-            replacement,
-            destructive,
-        } => {
-            let safe = sanitize_display(replacement);
-            let label = if *destructive {
-                format!("  ⚠ {safe}")
-            } else {
-                format!("  ↳ {safe}")
-            };
+        SuggestionKind::TypoFix { destructive, .. }
+        | SuggestionKind::EarlierFix { destructive, .. } => {
+            let label = format_ghost_preview(kind);
             let (clipped, cols) = truncate_to_width(&label, max_cols);
             if cols == 0 {
                 return (String::new(), 0);

@@ -142,6 +142,44 @@ pub fn analyze_line(
     )
 }
 
+/// A finished shell word located before the active token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletedWord {
+    /// Raw source text, including quotes and escapes.
+    pub raw: String,
+    /// Unicode scalar (`char`) range `(start, end)` in the full line.
+    pub char_range: (usize, usize),
+    /// Whether the word contains a shell expansion such as `$VAR`.
+    pub has_expansion: bool,
+}
+
+/// Lists the words of `line` that end before char index `before`.
+#[must_use]
+pub fn completed_words(line: &str, before: usize) -> Vec<CompletedWord> {
+    let (items, _) = lex_prefix(slice_prefix_chars(line, before));
+    items
+        .into_iter()
+        .filter_map(|item| match item {
+            LexItem::Word(w) => Some(CompletedWord {
+                raw: w.raw,
+                char_range: (w.char_start, w.char_end),
+                has_expansion: w.has_expansion,
+            }),
+            LexItem::Sep(_) | LexItem::Redir(_) => None,
+        })
+        .collect()
+}
+
+/// Removes shell quoting from a single word (`~/'my docs'/` becomes `~/my docs/`).
+#[must_use]
+pub fn unquote_word(word: &str) -> String {
+    let (items, _) = lex_prefix(word);
+    match items.into_iter().next() {
+        Some(LexItem::Word(w)) => w.unquoted,
+        _ => word.to_string(),
+    }
+}
+
 fn analyze_active_clause(
     items: &[LexItem],
     trailing_word_open: bool,

@@ -121,14 +121,19 @@ impl LineBuffer {
     }
 
     /// Replaces Unicode scalar range `[start_char..end_char)` with `replacement`
-    /// and moves the cursor right after the inserted replacement.
+    /// and moves the cursor right after the inserted replacement. A cursor further
+    /// right than the replaced range stays on the same character.
     pub fn replace_char_range(&mut self, start_char: usize, end_char: usize, replacement: &str) {
         let start = start_char.min(self.chars.len());
         let end = end_char.min(self.chars.len()).max(start);
         let rep_chars: Vec<char> = replacement.chars().collect();
         let rep_len = rep_chars.len();
         self.chars.splice(start..end, rep_chars);
-        self.cursor = start + rep_len;
+        self.cursor = if self.cursor > end {
+            self.cursor - end + start + rep_len
+        } else {
+            start + rep_len
+        };
     }
 
     /// Returns the display column width of the whole line.
@@ -193,5 +198,13 @@ mod tests {
         buf.replace_char_range(4, 16, "dspace9/repos/");
         assert_eq!(buf.as_string(), "cat dspace9/repos/");
         assert_eq!(buf.cursor(), buf.len_chars());
+
+        buf.set_text("ls srvv /etc");
+        assert!(buf.move_left());
+        buf.replace_char_range(3, 7, "srv/");
+        assert_eq!(buf.as_string(), "ls srv/ /etc");
+        assert_eq!(buf.chars_after_cursor(), 1);
+        buf.replace_char_range(0, 2, "tree");
+        assert_eq!(buf.chars_after_cursor(), 1);
     }
 }

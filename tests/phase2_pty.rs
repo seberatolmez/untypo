@@ -391,3 +391,67 @@ fn osc_cwd_tracks_cd_into_directory_with_spaces() -> TestResult {
 
     s.exit_cleanly()
 }
+
+#[test]
+fn aliases_and_path_changes_become_known_commands() -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mut s = PtySession::spawn("shellnames")?;
+    let tools = s.ws.work().join("tools dir");
+    fs::create_dir_all(&tools)?;
+    let tool = tools.join("untypotool");
+    fs::write(&tool, "#!/bin/sh\necho TOOL_\"RAN\"\n")?;
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755))?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+
+    // Unknown until the alias exists, known right after, unknown again after unalias.
+    s.send(b"grepp")?;
+    s.read_until("↳ grep", Duration::from_secs(5))?;
+    s.send(b"\x03")?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+    s.send(b"alias grepp='echo ALIAS_\"RAN\"'\r")?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+    s.send(b"grepp\r")?;
+    let out = s.read_until("P2> ", Duration::from_secs(5))?;
+    assert!(out.contains("ALIAS_RAN"), "alias did not run: {out:?}");
+    assert!(!out.contains('↳'), "alias was flagged as a typo: {out:?}");
+    s.send(b"unalias grepp\r")?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+    s.send(b"grepp")?;
+    s.read_until("↳ grep", Duration::from_secs(5))?;
+    s.send(b"\x03")?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+
+    // Executables on a directory added to PATH inside the session are indexed.
+    s.send(b"PATH=\"$PWD/tools dir:$PATH\"\r")?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+    s.send(b"untypotol\t\r")?;
+    s.read_until("TOOL_RAN", Duration::from_secs(5))?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+
+    s.exit_cleanly()
+}
+
+#[test]
+fn tab_fixes_a_word_left_behind_the_cursor() -> TestResult {
+    let mut s = PtySession::spawn("earlier")?;
+    fs::create_dir_all(s.ws.work().join("srv/payments/configs"))?;
+    fs::write(s.ws.work().join("srv/payments/configs/found.txt"), "")?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+
+    s.send(b"ls srv/paymnts/confgs -a")?;
+    s.read_until(
+        "↳ srv/paymnts/confgs → srv/payments/configs/",
+        Duration::from_secs(5),
+    )?;
+    // Enter alone must still submit exactly what was typed.
+    s.send(b"\r")?;
+    let out = s.read_until("P2> ", Duration::from_secs(5))?;
+    assert!(!out.contains("found.txt"), "fix applied on Enter: {out:?}");
+
+    s.send(b"ls srv/paymnts/confgs -a\t\r")?;
+    s.read_until("found.txt", Duration::from_secs(5))?;
+    s.read_until("P2> ", Duration::from_secs(5))?;
+
+    s.exit_cleanly()
+}

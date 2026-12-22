@@ -4,7 +4,7 @@
 pub mod bash_hook;
 
 use std::collections::HashSet;
-use std::ffi::{CStr, CString, OsStr};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::OpenOptions;
 use std::io::{self, IsTerminal as _, Read as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd, RawFd};
@@ -50,6 +50,7 @@ const POLL_IDLE_MS: u16 = 100;
 const POLL_SUBMIT_MS: u16 = 25;
 const DEFAULT_TERM_COLS: usize = 80;
 const MAX_PASTE_BYTES: usize = 4096;
+const MAX_REPORT_BYTES: usize = 256 * 1024;
 
 static SAVED_TERMIOS: Mutex<Option<Termios>> = Mutex::new(None);
 static SIGWINCH_FLAG: AtomicBool = AtomicBool::new(false);
@@ -772,6 +773,8 @@ struct SessionCtx {
     editor: EditorSession,
     history: HistoryStore,
     commands: CommandIndex,
+    path_var: OsString,
+    report_buf: String,
     fs_cache: AsyncDirCache,
     decoder: KeyDecoder,
     parser: StreamParser,
@@ -781,11 +784,8 @@ impl SessionCtx {
     fn new(nonce: String, term_cols: usize) -> Self {
         let home_dir = std::env::var_os("HOME").map(PathBuf::from);
         let history = load_initial_history(home_dir.as_deref());
-        let commands = CommandIndex::from_env_path(
-            std::env::var_os("PATH").as_deref(),
-            &[],
-            history.command_frequencies(),
-        );
+        let path_var = std::env::var_os("PATH").unwrap_or_default();
+        let commands = CommandIndex::from_env_path(Some(&path_var), history.command_frequencies());
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
 
         Self {
@@ -800,6 +800,8 @@ impl SessionCtx {
             editor: EditorSession::new(),
             history,
             commands,
+            path_var,
+            report_buf: String::new(),
             fs_cache: AsyncDirCache::new(),
             decoder: KeyDecoder::default(),
             parser: StreamParser::new(nonce),
@@ -1185,6 +1187,33 @@ fn process_master_bytes<W: io::Write>(
     apply_parsed_chunk(ctx, &parsed, stdout)
 }
 
+/// Updates the command index from what the wrapped shell says it can run.
+fn apply_shell_report(ctx: &mut SessionCtx, event: &ProtocolEvent) {
+    match event {
+        ProtocolEvent::ReportPart(part) => {
+            if ctx.report_buf.len() + part.len() <= MAX_REPORT_BYTES {
+                ctx.report_buf.push_str(part);
+            }
+        }
+        ProtocolEvent::ReportNames => {
+            let names = std::mem::take(&mut ctx.report_buf);
+            // Empty means `compgen` is unavailable; keep the default builtins.
+            if !names.is_empty() {
+                ctx.commands
+                    .set_shell_names(names.split_whitespace().map(ToString::to_string));
+            }
+        }
+        ProtocolEvent::ReportPath => {
+            let path = OsString::from(std::mem::take(&mut ctx.report_buf));
+            if path != ctx.path_var {
+                ctx.commands.set_path(Some(&path));
+                ctx.path_var = path;
+            }
+        }
+        _ => {}
+    }
+}
+
 fn apply_parsed_chunk<W: io::Write>(
     ctx: &mut SessionCtx,
     parsed: &ParsedChunk,
@@ -1217,6 +1246,9 @@ fn apply_parsed_chunk<W: io::Write>(
                     ctx.cwd = PathBuf::from(dir);
                 }
             }
+            ProtocolEvent::ReportPart(_)
+            | ProtocolEvent::ReportNames
+            | ProtocolEvent::ReportPath => apply_shell_report(ctx, event),
             ProtocolEvent::CmdStart | ProtocolEvent::Ps2Prompt | ProtocolEvent::PromptStart => {
                 if matches!(ctx.state, WrapperState::Submitting { .. }) {
                     // Swallow Bash's re-echo of the submitted command before this marker.

@@ -318,7 +318,7 @@ impl EditorSession {
                         self.refresh_suggestion(cwd, home, history, commands, live_reader);
                         return self.redraw(prompt_col, term_cols);
                     }
-                    SuggestionKind::TypoFix { .. } => {}
+                    SuggestionKind::TypoFix { .. } | SuggestionKind::EarlierFix { .. } => {}
                 }
             }
         }
@@ -357,6 +357,7 @@ impl EditorSession {
         }
 
         // Refresh with the more generous 150ms Tab budget.
+        let shown = self.current_suggestion.take();
         self.refresh_suggestion(cwd, home, history, commands, tab_reader);
 
         let Some(sugg) = self.current_suggestion.clone() else {
@@ -366,6 +367,13 @@ impl EditorSession {
         let replacement = match &sugg.kind {
             SuggestionKind::TokenCompletion(comp) => Some(comp.clone()),
             SuggestionKind::TypoFix { replacement, .. } => Some(replacement.clone()),
+            SuggestionKind::EarlierFix { replacement, .. } => {
+                // Never rewrite a word away from the cursor before showing the fix.
+                if shown.as_ref() != Some(&sugg) {
+                    return self.redraw(prompt_col, term_cols);
+                }
+                Some(replacement.clone())
+            }
             SuggestionKind::HistorySuffix(_) => sugg.candidates.first().cloned(),
         };
 
@@ -373,7 +381,8 @@ impl EditorSession {
             return self.yield_outcome(b"\t");
         };
 
-        if chosen == self.active_token && sugg.candidates.len() <= 1 {
+        let fixes_active = !matches!(sugg.kind, SuggestionKind::EarlierFix { .. });
+        if fixes_active && chosen == self.active_token && sugg.candidates.len() <= 1 {
             return self.yield_outcome(b"\t");
         }
 
@@ -693,6 +702,65 @@ mod tests {
             }
             _ => panic_free_fail("expected YieldToBash"),
         }
+    }
+
+    fn press(
+        ed: &mut EditorSession,
+        key: &KeyInput,
+        raw: &[u8],
+        hist: &HistoryStore,
+        cmds: &CommandIndex,
+    ) -> EditorOutcome {
+        let fs = MockFs::new();
+        let cwd = Path::new("/");
+        ed.handle_key(key, raw, cwd, None, hist, cmds, &fs, &fs, 0, 80)
+    }
+
+    #[test]
+    fn tab_fixes_earlier_words_one_by_one_and_keeps_the_cursor() {
+        let hist = HistoryStore::new();
+        let cmds =
+            CommandIndex::from_parts(["git", "make"].map(ToString::to_string), HashMap::new());
+        let cwd = Path::new("/");
+        let fs = MockFs::new();
+        let mut ed = EditorSession::new();
+
+        type_text(&mut ed, "gti pull && mkae al", cwd, &hist, &cmds, &fs);
+        match press(&mut ed, &KeyInput::Char('l'), b"l", &hist, &cmds) {
+            EditorOutcome::Redraw(r) => assert!(r.ansi.contains("↳ gti → git")),
+            _ => panic_free_fail("expected Redraw"),
+        }
+
+        match press(&mut ed, &KeyInput::Tab, b"\t", &hist, &cmds) {
+            EditorOutcome::Redraw(r) => assert!(r.ansi.contains("↳ mkae → make")),
+            _ => panic_free_fail("expected Redraw"),
+        }
+        assert_eq!(ed.buffer.as_string(), "git pull && mkae all");
+        assert_eq!(ed.buffer.chars_after_cursor(), 0);
+
+        let _ = press(&mut ed, &KeyInput::Tab, b"\t", &hist, &cmds);
+        assert_eq!(ed.buffer.as_string(), "git pull && make all");
+
+        // Nothing left to fix: Tab goes back to Bash completion.
+        assert!(matches!(
+            press(&mut ed, &KeyInput::Tab, b"\t", &hist, &cmds),
+            EditorOutcome::YieldToBash { .. }
+        ));
+    }
+
+    #[test]
+    fn earlier_fix_is_shown_before_tab_applies_it() {
+        let mut hist = HistoryStore::new();
+        hist.push("gti status");
+        let cmds = CommandIndex::from_parts(["git".to_string()], HashMap::new());
+        let mut ed = EditorSession::new();
+
+        // Recalled lines carry no ghost, so the first Tab only reveals the fix.
+        let _ = press(&mut ed, &KeyInput::Up, b"\x1b[A", &hist, &cmds);
+        let _ = press(&mut ed, &KeyInput::Tab, b"\t", &hist, &cmds);
+        assert_eq!(ed.buffer.as_string(), "gti status");
+        let _ = press(&mut ed, &KeyInput::Tab, b"\t", &hist, &cmds);
+        assert_eq!(ed.buffer.as_string(), "git status");
     }
 
     #[test]

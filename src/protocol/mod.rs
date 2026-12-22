@@ -22,6 +22,12 @@ pub enum ProtocolEvent {
     Ps2Prompt,
     /// Child Bash reported its current working directory (`$PWD`).
     Cwd(String),
+    /// Next chunk of a value too long for a single marker.
+    ReportPart(String),
+    /// Collected chunks are the names of aliases, functions, builtins, and keywords.
+    ReportNames,
+    /// Collected chunks are the shell's current `$PATH`.
+    ReportPath,
     /// Bash version is below 4.4 and cannot support full `untypo` hooks.
     UnsupportedBash(String),
     /// Child entered alternate screen buffer (`\e[?1049h` / `\e[?47h` / `\e[?1047h`).
@@ -201,7 +207,8 @@ impl StreamParser {
 
     fn parse_untypo_osc(&self, buf: &[u8]) -> Option<ProtocolEvent> {
         let rest = buf.strip_prefix(OSC_UNTYPO_PREFIX)?;
-        let text = std::str::from_utf8(rest).ok()?;
+        // Lossy: paths and names may hold bytes that are not valid UTF-8.
+        let text = String::from_utf8_lossy(rest);
         let (nonce, payload) = text.split_once(';')?;
         if nonce != self.session_nonce {
             return None;
@@ -212,9 +219,13 @@ impl StreamParser {
             "prompt_ready" => Some(ProtocolEvent::PromptReady),
             "cmd_start" => Some(ProtocolEvent::CmdStart),
             "ps2" => Some(ProtocolEvent::Ps2Prompt),
+            "names" => Some(ProtocolEvent::ReportNames),
+            "path" => Some(ProtocolEvent::ReportPath),
             _ => {
                 if let Some(encoded) = payload.strip_prefix("cwd;") {
                     Some(ProtocolEvent::Cwd(percent_decode(encoded)))
+                } else if let Some(encoded) = payload.strip_prefix("part;") {
+                    Some(ProtocolEvent::ReportPart(percent_decode(encoded)))
                 } else {
                     payload
                         .strip_prefix("unsupported_bash;")
