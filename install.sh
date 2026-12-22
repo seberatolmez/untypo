@@ -35,7 +35,7 @@ usage() {
 Usage: install.sh [OPTIONS]
 
 Options:
-  --version <TAG>       Install a specific release tag (e.g. v0.2.0) or "latest"
+  --version <TAG>       Install a specific release tag (e.g. v0.3.0) or "latest"
   --install-dir <DIR>   Install binary into DIR (default: ~/.local/bin)
   --init                Append opt-in auto-launch hook to your Bash RC file
   --rcfile <PATH>       Target RC file for --init (implies --init)
