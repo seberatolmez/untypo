@@ -13,6 +13,8 @@
 - `src/fs_cache.rs` — Arka plan thread'li, zaman aşımlı (`30 ms` / `150 ms`) ve max `5.000` girdili non-blocking dizin cache'i.
 - `src/pty/` — `#[cfg(unix)]` altında Linux & macOS `openpty`, dinamik Bash `4.4+` çözümleyici (`UNTYPO_BASH` / `PATH` / Homebrew), Linux `memfd_create` + macOS kendini silen `0600` geçici `--rcfile` hook, `termios` ham mod ve sinyal yönetimi.
 - `install.sh` & `scripts/test_install_sh.sh` — Linux/macOS için tek komutlu `SHA256SUMS.txt` doğrulamalı POSIX kurulum/kaldırma betiği (`--init`, `--uninstall`) ve çevrimdışı test paketi.
+- `demos/` — README GIF'lerinin VHS kaynakları; `sh demos/record.sh` hepsini yeniden kaydeder.
+- `docs/` — Kurulum ayrıntıları ve çalışma mantığı; README kısa kalır, ayrıntı buraya yazılır.
 
 ## Değişmez Mühendislik ve Güvenlik Kuralları
 
