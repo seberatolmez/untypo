@@ -426,8 +426,8 @@ fn aliases_and_path_changes_become_known_commands() -> TestResult {
     s.send(b"PATH=\"$PWD/tools dir:$PATH\"\r")?;
     s.read_until("P2> ", Duration::from_secs(5))?;
     s.send(b"untypotol\t\r")?;
-    s.read_until("TOOL_RAN", Duration::from_secs(5))?;
-    s.read_until("P2> ", Duration::from_secs(5))?;
+    let out = s.read_until("P2> ", Duration::from_secs(5))?;
+    assert!(out.contains("TOOL_RAN"), "new tool did not run: {out:?}");
 
     s.exit_cleanly()
 }
@@ -450,8 +450,8 @@ fn tab_fixes_a_word_left_behind_the_cursor() -> TestResult {
     assert!(!out.contains("found.txt"), "fix applied on Enter: {out:?}");
 
     s.send(b"ls srv/paymnts/confgs -a\t\r")?;
-    s.read_until("found.txt", Duration::from_secs(5))?;
-    s.read_until("P2> ", Duration::from_secs(5))?;
+    let out = s.read_until("P2> ", Duration::from_secs(5))?;
+    assert!(out.contains("found.txt"), "fix not applied by Tab: {out:?}");
 
     s.exit_cleanly()
 }
