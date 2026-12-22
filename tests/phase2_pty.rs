@@ -46,7 +46,7 @@ struct TempWorkspace {
 
 impl TempWorkspace {
     fn new(tag: &str) -> io::Result<Self> {
-        let root = std::env::temp_dir().join(format!("bosh_p2_{}_{}", tag, std::process::id()));
+        let root = std::env::temp_dir().join(format!("untypo_p2_{}_{}", tag, std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("home"))?;
         fs::write(root.join("home/.bashrc"), "PS1='P2> '\n")?;
@@ -89,11 +89,11 @@ impl PtySession {
         set_cloexec(slave_raw)?;
         set_nonblocking(master_raw)?;
 
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bosh"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_untypo"));
         cmd.current_dir(ws.work())
             .env("HOME", ws.home())
             .env("TERM", "xterm-256color")
-            .env_remove("BOSH_PTY")
+            .env_remove("UNTYPO_PTY")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -263,14 +263,14 @@ impl PtySession {
             self.drain_master();
             if let Some(status) = self.child.try_wait()? {
                 drop(self.master.take());
-                assert!(status.success(), "bosh exited with {status}");
+                assert!(status.success(), "untypo exited with {status}");
                 return Ok(());
             }
             if Instant::now() >= deadline {
                 drop(self.master.take());
                 let _ = self.child.kill();
                 let _ = self.child.wait();
-                return Err("timed out waiting for bosh to exit".into());
+                return Err("timed out waiting for untypo to exit".into());
             }
             std::thread::sleep(Duration::from_millis(20));
         }

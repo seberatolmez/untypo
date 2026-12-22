@@ -50,7 +50,7 @@ jobs:
 
       - name: Verify static linkage and binary size
         run: |
-          BIN="target/x86_64-unknown-linux-musl/release/bosh"
+          BIN="target/x86_64-unknown-linux-musl/release/untypo"
           file "$BIN"
           file "$BIN" | grep -qE "statically linked|static-pie linked"
           SIZE=$(stat -c%s "$BIN")
@@ -58,10 +58,10 @@ jobs:
           test "$SIZE" -lt 2097152
 
       - name: Run automated PTY UX smoke suite
-        run: python3 scripts/smoke_pty.py --bin target/x86_64-unknown-linux-musl/release/bosh
+        run: python3 scripts/smoke_pty.py --bin target/x86_64-unknown-linux-musl/release/untypo
 
       - name: Run offline installer & uninstall smoke suite
-        run: sh scripts/test_install_sh.sh target/x86_64-unknown-linux-musl/release/bosh
+        run: sh scripts/test_install_sh.sh target/x86_64-unknown-linux-musl/release/untypo
 
   macos:
     name: macOS — Test, Lint & Universal Targets Build
@@ -98,7 +98,7 @@ jobs:
       - name: Verify macOS binaries and size
         run: |
           for TARGET in aarch64-apple-darwin x86_64-apple-darwin; do
-            BIN="target/${TARGET}/release/bosh"
+            BIN="target/${TARGET}/release/untypo"
             file "$BIN"
             SIZE=$(stat -f%z "$BIN")
             echo "${TARGET} binary size: ${SIZE} bytes"
@@ -106,10 +106,10 @@ jobs:
           done
 
       - name: Run automated PTY UX smoke suite
-        run: python3 scripts/smoke_pty.py --bin target/aarch64-apple-darwin/release/bosh
+        run: python3 scripts/smoke_pty.py --bin target/aarch64-apple-darwin/release/untypo
 
       - name: Run offline installer & uninstall smoke suite
         run: |
           sh -n install.sh
           sh -n scripts/test_install_sh.sh
-          sh scripts/test_install_sh.sh target/aarch64-apple-darwin/release/bosh
+          sh scripts/test_install_sh.sh target/aarch64-apple-darwin/release/untypo
