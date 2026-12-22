@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-/// Parses CLI flags and launches the `bosh` shell wrapper or subcommand.
+/// Parses CLI flags and launches the `untypo` shell wrapper or subcommand.
 pub fn run() -> ExitCode {
     let raw_argv0 = std::env::args().next().unwrap_or_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -13,7 +13,7 @@ pub fn run() -> ExitCode {
     }
 
     if !has_dash_c && args.iter().any(|arg| arg == "--version" || arg == "-V") {
-        println!("bosh {}", env!("CARGO_PKG_VERSION"));
+        println!("untypo {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
 
@@ -34,7 +34,7 @@ pub fn run() -> ExitCode {
     {
         let _ = is_login;
         eprintln!(
-            "bosh runtime targets Linux and macOS; core logic tests run everywhere via `cargo test`."
+            "untypo runtime targets Linux and macOS; core logic tests run everywhere via `cargo test`."
         );
         ExitCode::FAILURE
     }
@@ -42,13 +42,13 @@ pub fn run() -> ExitCode {
 
 fn print_help() {
     println!(
-        "bosh {} — typo-tolerant live ghost-suggestion wrapper for GNU Bash 4.4+\n\n\
+        "untypo {} — typo-tolerant live ghost-suggestion wrapper for GNU Bash 4.4+\n\n\
          Usage:\n  \
-           bosh [-l|--login]              Start an interactive wrapped Bash session\n  \
-           bosh -c <COMMAND> [...]        Pass through directly to Bash\n  \
-           bosh uninstall [OPTIONS]       Remove the bosh binary and shell hooks\n  \
-           bosh --version | -V            Print version and exit\n  \
-           bosh --help | -h               Show this help message",
+           untypo [-l|--login]              Start an interactive wrapped Bash session\n  \
+           untypo -c <COMMAND> [...]        Pass through directly to Bash\n  \
+           untypo uninstall [OPTIONS]       Remove the untypo binary and shell hooks\n  \
+           untypo --version | -V            Print version and exit\n  \
+           untypo --help | -h               Show this help message",
         env!("CARGO_PKG_VERSION")
     );
 }

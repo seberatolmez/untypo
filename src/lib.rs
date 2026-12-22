@@ -1,4 +1,4 @@
-//! `bosh` core library.
+//! `untypo` core library.
 //!
 //! Pure parsing, suggestion matching, terminal protocol, and line-buffer logic
 //! are platform-independent so they compile and test cleanly on any host OS.

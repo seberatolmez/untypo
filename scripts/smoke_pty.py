@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated Unix PTY smoke test suite (Linux & macOS) for bosh staging and CI verification.
+"""Automated Unix PTY smoke test suite (Linux & macOS) for untypo staging and CI verification.
 
 Uses only the Python standard library and runs inside an isolated temporary
 sandbox and temporary HISTFILE so host user history and working directories
@@ -44,7 +44,7 @@ class PtyRunner:
     def __init__(self, bin_path: str, cols: int, rows: int) -> None:
         self.cols = cols
         self.rows = rows
-        self.tmp_root = tempfile.mkdtemp(prefix="bosh_smoke_")
+        self.tmp_root = tempfile.mkdtemp(prefix="untypo_smoke_")
         self.sandbox = os.path.join(self.tmp_root, "sandbox")
         self.histfile = os.path.join(self.tmp_root, "history")
 
@@ -75,7 +75,7 @@ class PtyRunner:
         fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, winsize)
 
         env = os.environ.copy()
-        env.pop("BOSH_PTY", None)
+        env.pop("UNTYPO_PTY", None)
         env["TERM"] = "xterm-256color"
         env["HISTFILE"] = self.histfile
         env["COLUMNS"] = str(cols)
@@ -227,7 +227,7 @@ def run_suite(bin_path: str, cols: int, rows: int) -> int:
         init_stripped = strip_ansi(init_raw)
         tail_line = init_stripped.splitlines()[-1] if init_stripped else ""
         ps1_cols = len(tail_line)
-        leaked_proto = "7337;bosh" in init_raw
+        leaked_proto = "7337;untypo" in init_raw
         record(
             "startup_ps1",
             ps1_cols > 0 and not leaked_proto,
@@ -267,13 +267,13 @@ def run_suite(bin_path: str, cols: int, rows: int) -> int:
         runner.wait_prompt()
 
         # 5. Fix 2A: Single-line bracketed paste stays in Prompt mode so Tab fixes parent
-        runner.send(b"\x1b[200~mkdir dsoace9/bosh_sil\x1b[201~\t\r")
+        runner.send(b"\x1b[200~mkdir dsoace9/untypo_sil\x1b[201~\t\r")
         runner.wait_prompt()
-        created_dir = os.path.isdir(os.path.join(runner.sandbox, "dspace9", "bosh_sil"))
+        created_dir = os.path.isdir(os.path.join(runner.sandbox, "dspace9", "untypo_sil"))
         record(
             "bracketed_paste_tab",
             created_dir,
-            f"created={os.path.join(runner.sandbox, 'dspace9', 'bosh_sil')}",
+            f"created={os.path.join(runner.sandbox, 'dspace9', 'untypo_sil')}",
         )
 
         # 6. Fix 2B: YieldToBash on plain printable line avoids `\x1b[7m` inverse flash
@@ -372,8 +372,8 @@ def run_suite(bin_path: str, cols: int, rows: int) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Automated Unix PTY smoke suite for bosh")
-    parser.add_argument("--bin", default="bosh", help="Path to bosh binary (default: bosh)")
+    parser = argparse.ArgumentParser(description="Automated Unix PTY smoke suite for untypo")
+    parser.add_argument("--bin", default="untypo", help="Path to untypo binary (default: untypo)")
     parser.add_argument("--cols", type=int, default=120, help="PTY width in columns (default: 120)")
     parser.add_argument("--rows", type=int, default=30, help="PTY height in rows (default: 30)")
     args = parser.parse_args()

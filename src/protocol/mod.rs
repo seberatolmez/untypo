@@ -5,7 +5,7 @@
 
 const MAX_OSC_BUF: usize = 8192;
 const MAX_CSI_BUF: usize = 512;
-const OSC_BOSH_PREFIX: &[u8] = b"7337;bosh;";
+const OSC_UNTYPO_PREFIX: &[u8] = b"7337;untypo;";
 
 /// Events extracted from the child Bash PTY output stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub enum ProtocolEvent {
     Ps2Prompt,
     /// Child Bash reported its current working directory (`$PWD`).
     Cwd(String),
-    /// Bash version is below 4.4 and cannot support full `bosh` hooks.
+    /// Bash version is below 4.4 and cannot support full `untypo` hooks.
     UnsupportedBash(String),
     /// Child entered alternate screen buffer (`\e[?1049h` / `\e[?47h` / `\e[?1047h`).
     AltScreenEntered,
@@ -33,7 +33,7 @@ pub enum ProtocolEvent {
 /// Output of feeding a raw PTY chunk into [`StreamParser`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParsedChunk {
-    /// Bytes safe to forward to the outer terminal (authenticated `bosh` OSC markers stripped).
+    /// Bytes safe to forward to the outer terminal (authenticated `untypo` OSC markers stripped).
     pub visible: Vec<u8>,
     /// Protocol events detected in order during this chunk.
     pub events: Vec<ProtocolEvent>,
@@ -61,7 +61,7 @@ enum ParserState {
     Csi { buf: Vec<u8> },
 }
 
-/// Streaming parser that filters `bosh` private OSC 7337 markers and tracks terminal mode.
+/// Streaming parser that filters `untypo` private OSC 7337 markers and tracks terminal mode.
 #[derive(Debug, Clone)]
 pub struct StreamParser {
     session_nonce: String,
@@ -187,7 +187,7 @@ impl StreamParser {
     }
 
     fn finish_osc(&self, buf: &[u8], st_terminated: bool, out: &mut ParsedChunk) {
-        if let Some(event) = self.parse_bosh_osc(buf) {
+        if let Some(event) = self.parse_untypo_osc(buf) {
             out.push_event(event);
             return;
         }
@@ -199,8 +199,8 @@ impl StreamParser {
         }
     }
 
-    fn parse_bosh_osc(&self, buf: &[u8]) -> Option<ProtocolEvent> {
-        let rest = buf.strip_prefix(OSC_BOSH_PREFIX)?;
+    fn parse_untypo_osc(&self, buf: &[u8]) -> Option<ProtocolEvent> {
+        let rest = buf.strip_prefix(OSC_UNTYPO_PREFIX)?;
         let text = std::str::from_utf8(rest).ok()?;
         let (nonce, payload) = text.split_once(';')?;
         if nonce != self.session_nonce {
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn parses_authenticated_markers_and_strips_them() {
         let mut parser = StreamParser::new("deadbeef12345678".to_string());
-        let input = b"hi\x1b]7337;bosh;deadbeef12345678;prompt_start\x07$ \x1b]7337;bosh;deadbeef12345678;prompt_ready\x07";
+        let input = b"hi\x1b]7337;untypo;deadbeef12345678;prompt_start\x07$ \x1b]7337;untypo;deadbeef12345678;prompt_ready\x07";
         let chunk = parser.feed(input);
 
         assert_eq!(chunk.visible, b"hi$ ");
@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn rejects_forged_nonce_markers() {
         let mut parser = StreamParser::new("deadbeef12345678".to_string());
-        let forged = b"\x1b]7337;bosh;0000000000000000;prompt_ready\x07echo_after\n";
+        let forged = b"\x1b]7337;untypo;0000000000000000;prompt_ready\x07echo_after\n";
         let chunk = parser.feed(forged);
 
         assert_eq!(chunk.events, []);
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn handles_split_chunks_and_st_terminator() {
         let mut parser = StreamParser::new("abc123".to_string());
-        let part1 = b"out\x1b]7337;bosh;abc";
+        let part1 = b"out\x1b]7337;untypo;abc";
         let part2 = b"123;cmd_start\x1b\\next";
 
         let c1 = parser.feed(part1);
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn parses_ps2_and_unsupported_bash() {
         let mut parser = StreamParser::new("n1".to_string());
-        let input = b"\x1b]7337;bosh;n1;ps2\x07> \x1b]7337;bosh;n1;unsupported_bash;4.2.46\x07";
+        let input = b"\x1b]7337;untypo;n1;ps2\x07> \x1b]7337;untypo;n1;unsupported_bash;4.2.46\x07";
         let chunk = parser.feed(input);
 
         assert_eq!(chunk.visible, b"> ");
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn parses_authenticated_cwd_with_escapes_spaces_semicolons_and_utf8() {
         let mut parser = StreamParser::new("n1".to_string());
-        let input = b"\x1b]7337;bosh;n1;cwd;/tmp/my dir;50%25;\xC3\xA7%07%1B%0A%0D\x07";
+        let input = b"\x1b]7337;untypo;n1;cwd;/tmp/my dir;50%25;\xC3\xA7%07%1B%0A%0D\x07";
         let chunk = parser.feed(input);
 
         assert_eq!(chunk.visible, b"");
@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn rejects_forged_cwd_marker() {
         let mut parser = StreamParser::new("n1".to_string());
-        let forged = b"\x1b]7337;bosh;wrong;cwd;/etc/shadow\x07";
+        let forged = b"\x1b]7337;untypo;wrong;cwd;/etc/shadow\x07";
         let chunk = parser.feed(forged);
 
         assert_eq!(chunk.events, []);
@@ -379,7 +379,7 @@ mod tests {
     fn parses_long_cwd_over_1024_bytes_without_truncation() {
         let mut parser = StreamParser::new("n1".to_string());
         let long_path = format!("/tmp/{}", "a".repeat(1500));
-        let input = format!("\x1b]7337;bosh;n1;cwd;{long_path}\x07");
+        let input = format!("\x1b]7337;untypo;n1;cwd;{long_path}\x07");
         let chunk = parser.feed(input.as_bytes());
 
         assert_eq!(chunk.visible, b"");

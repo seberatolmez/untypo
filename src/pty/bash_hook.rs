@@ -55,7 +55,7 @@ pub fn generate_rcfile(nonce: &str, is_login: bool, self_delete_path: Option<&Pa
     });
 
     let preamble = if is_login {
-        r#"# bosh login shell initialization
+        r#"# untypo login shell initialization
 if [ -r /etc/profile ]; then
     . /etc/profile
 fi
@@ -68,7 +68,7 @@ elif [ -r "$HOME/.profile" ]; then
 fi
 "#
     } else {
-        r#"# bosh interactive shell initialization
+        r#"# untypo interactive shell initialization
 if [ -r /etc/bash.bashrc ]; then
     . /etc/bash.bashrc
 elif [ -r /etc/bashrc ]; then
@@ -83,45 +83,45 @@ fi
     format!(
         r#"{self_delete}{preamble}
 if [ "${{BASH_VERSINFO[0]:-0}}" -lt {min_maj} ] || {{ [ "${{BASH_VERSINFO[0]:-0}}" -eq {min_maj} ] && [ "${{BASH_VERSINFO[1]:-0}}" -lt {min_min} ]; }}; then
-    printf '\033]7337;bosh;{nonce};unsupported_bash;%s\007' "${{BASH_VERSION:-unknown}}"
+    printf '\033]7337;untypo;{nonce};unsupported_bash;%s\007' "${{BASH_VERSION:-unknown}}"
     return 0 2>/dev/null || true
 fi
 
 bind 'set enable-bracketed-paste on' 2>/dev/null || true
 
-__bosh_nonce='{nonce}'
-__bosh_ps1_start_tag='\[\e]7337;bosh;{nonce};ps1_start\a\]'
-__bosh_ready_tag='\[\e]7337;bosh;{nonce};prompt_ready\a\]'
-__bosh_ps2_tag='\[\e]7337;bosh;{nonce};ps2\a\]'
+__untypo_nonce='{nonce}'
+__untypo_ps1_start_tag='\[\e]7337;untypo;{nonce};ps1_start\a\]'
+__untypo_ready_tag='\[\e]7337;untypo;{nonce};prompt_ready\a\]'
+__untypo_ps2_tag='\[\e]7337;untypo;{nonce};ps2\a\]'
 
-__bosh_prompt_cmd() {{
-    local __bosh_rc=$?
-    local __bosh_cwd="${{PWD:-}}"
-    __bosh_cwd="${{__bosh_cwd//%/%25}}"
-    __bosh_cwd="${{__bosh_cwd//$'\007'/%07}}"
-    __bosh_cwd="${{__bosh_cwd//$'\033'/%1B}}"
-    __bosh_cwd="${{__bosh_cwd//$'\n'/%0A}}"
-    __bosh_cwd="${{__bosh_cwd//$'\r'/%0D}}"
-    printf '\033]7337;bosh;%s;prompt_start\007\033]7337;bosh;%s;cwd;%s\007' "$__bosh_nonce" "$__bosh_nonce" "$__bosh_cwd"
+__untypo_prompt_cmd() {{
+    local __untypo_rc=$?
+    local __untypo_cwd="${{PWD:-}}"
+    __untypo_cwd="${{__untypo_cwd//%/%25}}"
+    __untypo_cwd="${{__untypo_cwd//$'\007'/%07}}"
+    __untypo_cwd="${{__untypo_cwd//$'\033'/%1B}}"
+    __untypo_cwd="${{__untypo_cwd//$'\n'/%0A}}"
+    __untypo_cwd="${{__untypo_cwd//$'\r'/%0D}}"
+    printf '\033]7337;untypo;%s;prompt_start\007\033]7337;untypo;%s;cwd;%s\007' "$__untypo_nonce" "$__untypo_nonce" "$__untypo_cwd"
     case "${{PS1:-}}" in
-        *";$__bosh_nonce;prompt_ready"*) ;;
-        *) PS1="$__bosh_ps1_start_tag${{PS1:-}}$__bosh_ready_tag" ;;
+        *";$__untypo_nonce;prompt_ready"*) ;;
+        *) PS1="$__untypo_ps1_start_tag${{PS1:-}}$__untypo_ready_tag" ;;
     esac
     case "${{PS2:-}}" in
-        *";$__bosh_nonce;ps2"*) ;;
-        *) PS2="$__bosh_ps2_tag${{PS2:-> }}" ;;
+        *";$__untypo_nonce;ps2"*) ;;
+        *) PS2="$__untypo_ps2_tag${{PS2:-> }}" ;;
     esac
-    return "$__bosh_rc"
+    return "$__untypo_rc"
 }}
 
-PS0=$'\e]7337;bosh;{nonce};cmd_start\a'"${{PS0:-}}"
+PS0=$'\e]7337;untypo;{nonce};cmd_start\a'"${{PS0:-}}"
 
 if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
-    PROMPT_COMMAND=(__bosh_prompt_cmd "${{PROMPT_COMMAND[@]}}")
+    PROMPT_COMMAND=(__untypo_prompt_cmd "${{PROMPT_COMMAND[@]}}")
 elif [ -n "${{PROMPT_COMMAND:-}}" ]; then
-    PROMPT_COMMAND=$'__bosh_prompt_cmd\n'"$PROMPT_COMMAND"
+    PROMPT_COMMAND=$'__untypo_prompt_cmd\n'"$PROMPT_COMMAND"
 else
-    PROMPT_COMMAND='__bosh_prompt_cmd'
+    PROMPT_COMMAND='__untypo_prompt_cmd'
 fi
 "#,
         min_maj = MIN_BASH_VERSION.0,
@@ -148,11 +148,11 @@ mod tests {
         assert!(non_login.contains(". \"$HOME/.bashrc\""));
         assert!(non_login.contains(". /etc/bashrc"));
         assert!(!non_login.contains("/etc/profile"));
-        assert!(non_login.contains("7337;bosh;abc123;cmd_start"));
+        assert!(non_login.contains("7337;untypo;abc123;cmd_start"));
         assert!(non_login.contains("prompt_ready"));
         assert!(non_login.contains("cwd;%s"));
-        assert!(non_login.contains("local __bosh_rc=$?"));
-        assert!(non_login.contains("return \"$__bosh_rc\""));
+        assert!(non_login.contains("local __untypo_rc=$?"));
+        assert!(non_login.contains("return \"$__untypo_rc\""));
         assert!(non_login.contains("enable-bracketed-paste on"));
 
         let login = generate_rcfile("abc123", true, None);

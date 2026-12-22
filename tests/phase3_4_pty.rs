@@ -1,6 +1,6 @@
 //! Phase 3 & 4 Unix PTY hardening tests:
 //! `mkdir` `NewTarget` guard, alt-screen & silent password passthrough,
-//! type-ahead safety, `tmux` pane isolation (`BOSH_PTY`), and `SIGHUP` exit.
+//! type-ahead safety, `tmux` pane isolation (`UNTYPO_PTY`), and `SIGHUP` exit.
 
 #![cfg(unix)]
 #![allow(clippy::missing_errors_doc)]
@@ -48,7 +48,7 @@ struct TempWorkspace {
 
 impl TempWorkspace {
     fn new(tag: &str) -> io::Result<Self> {
-        let root = std::env::temp_dir().join(format!("bosh_p34_{}_{}", tag, std::process::id()));
+        let root = std::env::temp_dir().join(format!("untypo_p34_{}_{}", tag, std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("home"))?;
         fs::write(root.join("home/.bashrc"), "PS1='P34> '\n")?;
@@ -92,11 +92,11 @@ impl PtySession {
         set_cloexec(slave_raw)?;
         set_nonblocking(master_raw)?;
 
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bosh"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_untypo"));
         cmd.current_dir(ws.work())
             .env("HOME", ws.home())
             .env("TERM", "xterm-256color")
-            .env_remove("BOSH_PTY")
+            .env_remove("UNTYPO_PTY")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -267,14 +267,14 @@ impl PtySession {
             self.drain_master();
             if let Some(status) = self.child.try_wait()? {
                 drop(self.master.take());
-                assert!(status.success(), "bosh exited with {status}");
+                assert!(status.success(), "untypo exited with {status}");
                 return Ok(());
             }
             if Instant::now() >= deadline {
                 drop(self.master.take());
                 let _ = self.child.kill();
                 let _ = self.child.wait();
-                return Err("timed out waiting for bosh to exit".into());
+                return Err("timed out waiting for untypo to exit".into());
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -374,16 +374,16 @@ fn has_pty_device(text: &str, prefix: &str) -> bool {
 }
 
 #[test]
-fn tmux_new_pane_launches_bosh_with_distinct_pty() -> TestResult {
+fn tmux_new_pane_launches_untypo_with_distinct_pty() -> TestResult {
     let mut s = PtySession::spawn("tmux_pane")?;
     s.read_until("P34> ", Duration::from_secs(5))?;
 
-    let bosh_bin = env!("CARGO_BIN_EXE_bosh");
+    let untypo_bin = env!("CARGO_BIN_EXE_untypo");
     let mux_out = s.ws.work().join("mux.out");
     let cmd = format!(
-        "echo OUTER_PTY=$BOSH_PTY; tmux -f /dev/null new-session -d -s bosh_mux_{} \"{}\"\r",
+        "echo OUTER_PTY=$UNTYPO_PTY; tmux -f /dev/null new-session -d -s untypo_mux_{} \"{}\"\r",
         std::process::id(),
-        bosh_bin
+        untypo_bin
     );
     s.send(cmd.as_bytes())?;
     let outer_out = s.read_until("P34> ", Duration::from_secs(5))?;
@@ -392,10 +392,10 @@ fn tmux_new_pane_launches_bosh_with_distinct_pty() -> TestResult {
         "got: {outer_out:?}"
     );
 
-    // Give tmux a moment to initialize inner bosh, then run a command inside the tmux pane.
+    // Give tmux a moment to initialize inner untypo, then run a command inside the tmux pane.
     std::thread::sleep(Duration::from_millis(300));
     let send_cmd = format!(
-        "tmux send-keys -t bosh_mux_{} 'printf \"INNER_PTY=%s\\n\" \"$BOSH_PTY\" > \"{}\"; exit 0' C-m\r",
+        "tmux send-keys -t untypo_mux_{} 'printf \"INNER_PTY=%s\\n\" \"$UNTYPO_PTY\" > \"{}\"; exit 0' C-m\r",
         std::process::id(),
         mux_out.display()
     );
@@ -415,7 +415,7 @@ fn tmux_new_pane_launches_bosh_with_distinct_pty() -> TestResult {
     }
 
     let cleanup = format!(
-        "tmux kill-session -t bosh_mux_{} 2>/dev/null || true\r",
+        "tmux kill-session -t untypo_mux_{} 2>/dev/null || true\r",
         std::process::id()
     );
     s.send(cleanup.as_bytes())?;
@@ -423,7 +423,7 @@ fn tmux_new_pane_launches_bosh_with_distinct_pty() -> TestResult {
 
     assert!(
         has_pty_device(&inner_content, "INNER_PTY="),
-        "expected inner tmux bosh pane to export BOSH_PTY, got: {inner_content:?}"
+        "expected inner tmux untypo pane to export UNTYPO_PTY, got: {inner_content:?}"
     );
 
     s.exit_cleanly()
@@ -446,7 +446,7 @@ fn closing_master_pty_propagates_sighup_and_exits_cleanly() -> TestResult {
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    assert!(exited, "expected bosh to exit cleanly after PTY hangup");
+    assert!(exited, "expected untypo to exit cleanly after PTY hangup");
     Ok(())
 }
 
@@ -457,11 +457,11 @@ fn single_line_paste_stays_in_prompt_and_ctrl_c_prints_once_without_yield_flash(
     s.read_until("P34> ", Duration::from_secs(5))?;
 
     // 1. Single-line bracketed paste must stay in Prompt mode so Tab fixes `dsoace9`.
-    s.send(b"\x1b[200~mkdir dsoace9/bosh_sil\x1b[201~\t\r")?;
+    s.send(b"\x1b[200~mkdir dsoace9/untypo_sil\x1b[201~\t\r")?;
     s.read_until("P34> ", Duration::from_secs(5))?;
     assert!(
-        s.ws.work().join("dspace9/bosh_sil").is_dir(),
-        "expected pasted mkdir dsoace9/bosh_sil + Tab to create dspace9/bosh_sil"
+        s.ws.work().join("dspace9/untypo_sil").is_dir(),
+        "expected pasted mkdir dsoace9/untypo_sil + Tab to create dspace9/untypo_sil"
     );
 
     // 2. Ctrl+C must emit `^C` only once and return cleanly to Prompt mode.

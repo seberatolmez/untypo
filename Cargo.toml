@@ -1,5 +1,5 @@
 [package]
-name = "bosh"
+name = "untypo"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.75"
@@ -7,11 +7,11 @@ description = "Typo-tolerant live ghost-suggestion shell wrapper for Linux and m
 license = "MIT"
 
 [lib]
-name = "bosh"
+name = "untypo"
 path = "src/lib.rs"
 
 [[bin]]
-name = "bosh"
+name = "untypo"
 path = "src/main.rs"
 
 [dependencies]

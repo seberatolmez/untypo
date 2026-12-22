@@ -19,19 +19,19 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            asset: bosh-linux-x86_64
+            asset: untypo-linux-x86_64
             use_zig: false
           - os: ubuntu-latest
             target: aarch64-unknown-linux-musl
-            asset: bosh-linux-aarch64
+            asset: untypo-linux-aarch64
             use_zig: true
           - os: macos-latest
             target: aarch64-apple-darwin
-            asset: bosh-darwin-arm64
+            asset: untypo-darwin-arm64
             use_zig: false
           - os: macos-latest
             target: x86_64-apple-darwin
-            asset: bosh-darwin-x86_64
+            asset: untypo-darwin-x86_64
             use_zig: false
 
     steps:
@@ -68,7 +68,7 @@ jobs:
             cargo build --release --target "${{ matrix.target }}"
           fi
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/bosh" "dist/${{ matrix.asset }}"
+          cp "target/${{ matrix.target }}/release/untypo" "dist/${{ matrix.asset }}"
           chmod +x "dist/${{ matrix.asset }}"
 
       - name: Upload build artifact
@@ -93,8 +93,8 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           cd dist
-          chmod +x bosh-*
-          sha256sum bosh-* > SHA256SUMS.txt
+          chmod +x untypo-*
+          sha256sum untypo-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
@@ -102,8 +102,8 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/bosh-linux-x86_64
-            dist/bosh-linux-aarch64
-            dist/bosh-darwin-arm64
-            dist/bosh-darwin-x86_64
+            dist/untypo-linux-x86_64
+            dist/untypo-linux-aarch64
+            dist/untypo-darwin-arm64
+            dist/untypo-darwin-x86_64
             dist/SHA256SUMS.txt

@@ -1,7 +1,7 @@
-//! Entry point for the `bosh` shell wrapper binary.
+//! Entry point for the `untypo` shell wrapper binary.
 
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    bosh::cli::run()
+    untypo::cli::run()
 }

@@ -46,7 +46,7 @@ struct TempHome {
 
 impl TempHome {
     fn new(tag: &str, bashrc: &str) -> io::Result<Self> {
-        let dir = std::env::temp_dir().join(format!("bosh_test_{}_{}", tag, std::process::id()));
+        let dir = std::env::temp_dir().join(format!("untypo_test_{}_{}", tag, std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir)?;
         fs::write(dir.join(".bashrc"), bashrc)?;
@@ -86,10 +86,10 @@ impl PtyHarness {
         set_cloexec(slave_raw)?;
         set_nonblocking(master_raw)?;
 
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bosh"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_untypo"));
         cmd.env("HOME", home.path())
             .env("TERM", "xterm-256color")
-            .env_remove("BOSH_PTY")
+            .env_remove("UNTYPO_PTY")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -267,14 +267,14 @@ impl PtyHarness {
             self.drain_master();
             if let Some(status) = self.child.try_wait()? {
                 drop(self.master.take());
-                assert!(status.success(), "bosh exited with {status}");
+                assert!(status.success(), "untypo exited with {status}");
                 return Ok(());
             }
             if Instant::now() >= deadline {
                 drop(self.master.take());
                 let _ = self.child.kill();
                 let _ = self.child.wait();
-                return Err("timed out waiting for bosh to exit".into());
+                return Err("timed out waiting for untypo to exit".into());
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -294,25 +294,25 @@ impl Drop for PtyHarness {
 fn custom_bashrc() -> &'static str {
     "
 __custom_pc() {
-    export BOSH_TEST_PC_RAN=1
+    export UNTYPO_TEST_PC_RAN=1
 }
 PROMPT_COMMAND='__custom_pc'
-PS1='BOSH_PROMPT> '
+PS1='UNTYPO_PROMPT> '
 "
 }
 
 #[test]
 fn basic_command_has_no_double_echo_and_preserves_custom_prompt() -> TestResult {
     let mut h = PtyHarness::spawn("basic", custom_bashrc())?;
-    h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
 
-    h.send(b"printf 'OUT_%s\\n' bosh_ok\r")?;
-    let out = h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.send(b"printf 'OUT_%s\\n' untypo_ok\r")?;
+    let out = h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
     let (before_nl, after_nl) = out
         .split_once("\r\n")
         .ok_or("expected CRLF after command submission")?;
     assert!(
-        before_nl.contains("printf 'OUT_%s\\n' bosh_ok"),
+        before_nl.contains("printf 'OUT_%s\\n' untypo_ok"),
         "expected local echo before CRLF, got: {before_nl:?}"
     );
     assert_eq!(
@@ -321,13 +321,13 @@ fn basic_command_has_no_double_echo_and_preserves_custom_prompt() -> TestResult 
         "Bash double-echo leaked after CRLF: {after_nl:?}"
     );
     assert_eq!(
-        after_nl.matches("OUT_bosh_ok").count(),
+        after_nl.matches("OUT_untypo_ok").count(),
         1,
         "expected stdout once, got: {after_nl:?}"
     );
 
-    h.send(b"echo pc=$BOSH_TEST_PC_RAN\r")?;
-    let pc_out = h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.send(b"echo pc=$UNTYPO_TEST_PC_RAN\r")?;
+    let pc_out = h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
     assert!(
         pc_out.contains("pc=1"),
         "PROMPT_COMMAND was lost: {pc_out:?}"
@@ -339,7 +339,7 @@ fn basic_command_has_no_double_echo_and_preserves_custom_prompt() -> TestResult 
 #[test]
 fn ps2_multiline_continuation_does_not_hang() -> TestResult {
     let mut h = PtyHarness::spawn("ps2", custom_bashrc())?;
-    h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
 
     h.send(b"echo \"line_one\r")?;
     let ps2_out = h.read_until("> ", Duration::from_secs(5))?;
@@ -349,7 +349,7 @@ fn ps2_multiline_continuation_does_not_hang() -> TestResult {
     );
 
     h.send(b"line_two\"\r")?;
-    let out = h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    let out = h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
     assert!(out.contains("line_one"), "missing line_one in {out:?}");
     assert!(out.contains("line_two"), "missing line_two in {out:?}");
 
@@ -359,16 +359,16 @@ fn ps2_multiline_continuation_does_not_hang() -> TestResult {
 #[test]
 fn empty_line_and_comment_return_cleanly_to_prompt() -> TestResult {
     let mut h = PtyHarness::spawn("empty_comment", custom_bashrc())?;
-    h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
 
     h.send(b"\r")?;
-    h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
 
     h.send(b"# just a comment\r")?;
-    h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
 
     h.send(b"echo after_comment_ok\r")?;
-    let out = h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    let out = h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
     assert!(out.contains("after_comment_ok"), "got: {out:?}");
 
     h.exit_cleanly()
@@ -377,13 +377,13 @@ fn empty_line_and_comment_return_cleanly_to_prompt() -> TestResult {
 #[test]
 fn literal_tab_in_line_is_delivered_without_readline_completion() -> TestResult {
     let mut h = PtyHarness::spawn("literal_tab", custom_bashrc())?;
-    h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
 
     // Type `printf 'A` then insert a literal char via quoted string? Wait: Tab itself yields in Prompt,
     // so test a command containing spaces/bang or bracketed paste behavior with `echo 'a!b'`.
     // Also verify `printf '%s\n' 'x y'` executes cleanly without readline expansion.
     h.send(b"printf '%s\\n' 'tab_safe_!_ok'\r")?;
-    let out = h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    let out = h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
     assert!(out.contains("tab_safe_!_ok"), "got: {out:?}");
 
     h.exit_cleanly()
@@ -392,15 +392,15 @@ fn literal_tab_in_line_is_delivered_without_readline_completion() -> TestResult 
 #[test]
 fn forged_osc_marker_from_stdout_is_ignored() -> TestResult {
     let mut h = PtyHarness::spawn("forged_osc", custom_bashrc())?;
-    h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
 
-    h.send(b"printf '\\033]7337;bosh;0000000000000000;prompt_ready\\007forged_ok\\n'\r")?;
-    let out = h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.send(b"printf '\\033]7337;untypo;0000000000000000;prompt_ready\\007forged_ok\\n'\r")?;
+    let out = h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
     assert!(out.contains("forged_ok"), "got: {out:?}");
 
     // Ensure session still handles normal prompt editing afterwards.
     h.send(b"echo still_alive\r")?;
-    let out2 = h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    let out2 = h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
     assert!(out2.contains("still_alive"), "got: {out2:?}");
 
     h.exit_cleanly()
@@ -409,14 +409,14 @@ fn forged_osc_marker_from_stdout_is_ignored() -> TestResult {
 #[test]
 fn yield_to_bash_preserves_mid_line_cursor_and_executes() -> TestResult {
     let mut h = PtyHarness::spawn("yield", custom_bashrc())?;
-    h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
 
     // Type `echo a_c`, move cursor left 1 (`echo a_|c`), press Tab (yields to Bash),
     // then type `b_` and Enter so Bash executes `echo a_b_c`.
     h.send(b"echo a_c\x1b[D\t")?;
     std::thread::sleep(Duration::from_millis(120));
     h.send(b"b_\r")?;
-    let out = h.read_until("BOSH_PROMPT> ", Duration::from_secs(5))?;
+    let out = h.read_until("UNTYPO_PROMPT> ", Duration::from_secs(5))?;
     assert!(
         out.contains("a_b_c"),
         "expected cursor-preserved handoff to produce a_b_c, got: {out:?}"
@@ -427,7 +427,7 @@ fn yield_to_bash_preserves_mid_line_cursor_and_executes() -> TestResult {
 
 #[test]
 fn non_tty_dash_c_falls_back_directly_to_bash() -> TestResult {
-    let output = Command::new(env!("CARGO_BIN_EXE_bosh"))
+    let output = Command::new(env!("CARGO_BIN_EXE_untypo"))
         .args(["-c", "echo non_tty_ok"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

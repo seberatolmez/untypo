@@ -371,12 +371,12 @@ fn install_signal_handlers() -> io::Result<()> {
 
 /// Resolves the best available GNU Bash binary (preferring version `4.4+`).
 ///
-/// Honors `BOSH_BASH` if set to an executable path, otherwise searches `PATH`
+/// Honors `UNTYPO_BASH` if set to an executable path, otherwise searches `PATH`
 /// followed by standard Homebrew/MacPorts/system Bash locations.
 #[must_use]
 pub fn resolve_bash_binary() -> PathBuf {
     resolve_bash_from(
-        std::env::var_os("BOSH_BASH").as_deref(),
+        std::env::var_os("UNTYPO_BASH").as_deref(),
         std::env::var_os("PATH").as_deref(),
         std::env::current_exe().ok().as_deref(),
     )
@@ -395,7 +395,7 @@ fn resolve_bash_from(
             return override_path;
         }
         eprintln!(
-            "bosh: ignoring BOSH_BASH={}: not a usable bash executable",
+            "untypo: ignoring UNTYPO_BASH={}: not a usable bash executable",
             override_path.display()
         );
     }
@@ -480,7 +480,7 @@ fn parse_bash_version_output(output: &str) -> Option<(u32, u32)> {
 /// Launches the wrapped Bash session on Unix (Linux & macOS).
 ///
 /// Falls back directly to `exec` of the resolved Bash binary when stdin/stdout
-/// is not a TTY, when `-c` is passed, or when `BOSH_PTY` matches the current
+/// is not a TTY, when `-c` is passed, or when `UNTYPO_PTY` matches the current
 /// TTY (blocking same-PTY recursion while allowing nested `tmux` panes).
 pub fn launch_session(args: &[String], is_login: bool) -> ExitCode {
     let bash_bin = resolve_bash_binary();
@@ -494,7 +494,7 @@ pub fn launch_session(args: &[String], is_login: bool) -> ExitCode {
     match run_pty_session(&bash_bin, args, is_login) {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
-            eprintln!("bosh: falling back to {} ({err})", bash_bin.display());
+            eprintln!("untypo: falling back to {} ({err})", bash_bin.display());
             exec_raw_bash(&bash_bin, args)
         }
     }
@@ -507,7 +507,7 @@ fn should_exec_raw_bash(args: &[String]) -> bool {
     if args.iter().any(|arg| arg == "-c") {
         return true;
     }
-    if let Ok(active_pty) = std::env::var("BOSH_PTY") {
+    if let Ok(active_pty) = std::env::var("UNTYPO_PTY") {
         if let Ok(current_tty) = ttyname(io::stdin().as_fd()) {
             if current_tty.as_os_str().as_bytes() == active_pty.as_bytes() {
                 return true;
@@ -521,7 +521,7 @@ fn exec_raw_bash(bash_bin: &Path, args: &[String]) -> ExitCode {
     let mut cmd = Command::new(bash_bin);
     cmd.args(args);
     let err = cmd.exec();
-    eprintln!("bosh: failed to exec {}: {err}", bash_bin.display());
+    eprintln!("untypo: failed to exec {}: {err}", bash_bin.display());
     ExitCode::FAILURE
 }
 
@@ -608,7 +608,7 @@ fn create_temp_rcfile(nonce: &str, is_login: bool) -> io::Result<RcfileHandle> {
 
     for _ in 0..8 {
         let rand_hex = bash_hook::generate_nonce()?;
-        let path = dir.join(format!("bosh-rc-{pid}-{rand_hex}.sh"));
+        let path = dir.join(format!("untypo-rc-{pid}-{rand_hex}.sh"));
         match OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -694,7 +694,7 @@ fn run_pty_session(bash_bin: &Path, _args: &[String], is_login: bool) -> io::Res
 
 #[cfg(target_os = "linux")]
 fn create_rcfile_memfd(content: &str) -> io::Result<OwnedFd> {
-    let name = CString::new("bosh_rcfile").map_err(invalid_nul)?;
+    let name = CString::new("untypo_rcfile").map_err(invalid_nul)?;
     // Omit MFD_CLOEXEC so the child bash process can open /proc/self/fd/<fd> after execve.
     let fd = memfd_create(name.as_c_str(), MemFdCreateFlag::empty()).map_err(io::Error::from)?;
     write_all_fd(fd.as_fd(), content.as_bytes())?;
@@ -705,7 +705,7 @@ fn create_rcfile_memfd(content: &str) -> io::Result<OwnedFd> {
 fn build_child_env(slave_tty: &Path) -> io::Result<Vec<CString>> {
     let mut env_cstrs = Vec::new();
     for (k, v) in std::env::vars_os() {
-        if k == "BOSH_PTY" {
+        if k == "UNTYPO_PTY" {
             continue;
         }
         let mut entry = Vec::with_capacity(k.len() + 1 + v.len());
@@ -716,9 +716,9 @@ fn build_child_env(slave_tty: &Path) -> io::Result<Vec<CString>> {
             env_cstrs.push(cstr);
         }
     }
-    let mut bosh_pty = b"BOSH_PTY=".to_vec();
-    bosh_pty.extend_from_slice(slave_tty.as_os_str().as_bytes());
-    env_cstrs.push(CString::new(bosh_pty).map_err(invalid_nul)?);
+    let mut untypo_pty = b"UNTYPO_PTY=".to_vec();
+    untypo_pty.extend_from_slice(slave_tty.as_os_str().as_bytes());
+    env_cstrs.push(CString::new(untypo_pty).map_err(invalid_nul)?);
     Ok(env_cstrs)
 }
 
@@ -1205,7 +1205,7 @@ fn apply_parsed_chunk<W: io::Write>(
                     "requires 4.4+"
                 };
                 let notice = format!(
-                    "\r\nbosh: Bash {ver} detected ({hint}); running in passthrough mode.\r\n"
+                    "\r\nuntypo: Bash {ver} detected ({hint}); running in passthrough mode.\r\n"
                 );
                 stdout.write_all(notice.as_bytes())?;
                 stdout.flush()?;
@@ -1421,7 +1421,7 @@ mod tests {
     fn unsupported_bash_transitions_to_permanent_degraded_passthrough() {
         let mut ctx = test_ctx("n1");
         let mut out = Vec::new();
-        let data = b"\x1b]7337;bosh;n1;unsupported_bash;4.2.46\x07$ ";
+        let data = b"\x1b]7337;untypo;n1;unsupported_bash;4.2.46\x07$ ";
         assert!(process_master_bytes(&mut ctx, data, &mut out).is_ok());
         assert_eq!(ctx.state, WrapperState::DegradedPassthrough);
         let text = String::from_utf8_lossy(&out);
@@ -1429,7 +1429,7 @@ mod tests {
 
         // Subsequent prompt_ready markers never leave DegradedPassthrough.
         out.clear();
-        let next = b"\x1b]7337;bosh;n1;prompt_ready\x07";
+        let next = b"\x1b]7337;untypo;n1;prompt_ready\x07";
         assert!(process_master_bytes(&mut ctx, next, &mut out).is_ok());
         assert_eq!(ctx.state, WrapperState::DegradedPassthrough);
         assert_eq!(out, next);
@@ -1441,23 +1441,23 @@ mod tests {
         let mut out = Vec::new();
 
         // Alt screen blocks Prompt entry until AltScreenExited.
-        let enter_alt = b"\x1b[?1049h\x1b]7337;bosh;n2;prompt_ready\x07";
+        let enter_alt = b"\x1b[?1049h\x1b]7337;untypo;n2;prompt_ready\x07";
         assert!(process_master_bytes(&mut ctx, enter_alt, &mut out).is_ok());
         assert!(ctx.alt_screen);
         assert_eq!(ctx.state, WrapperState::Passthrough);
 
-        let exit_alt = b"\x1b[?1049l\x1b]7337;bosh;n2;prompt_ready\x07";
+        let exit_alt = b"\x1b[?1049l\x1b]7337;untypo;n2;prompt_ready\x07";
         assert!(process_master_bytes(&mut ctx, exit_alt, &mut out).is_ok());
         assert!(!ctx.alt_screen);
         assert_eq!(ctx.state, WrapperState::Prompt);
 
         // Trailing bytes right after PromptReady mean Bash echoed type-ahead: stay Passthrough.
-        let with_trailing = b"\x1b]7337;bosh;n2;prompt_ready\x07ls";
+        let with_trailing = b"\x1b]7337;untypo;n2;prompt_ready\x07ls";
         assert!(process_master_bytes(&mut ctx, with_trailing, &mut out).is_ok());
         assert_eq!(ctx.state, WrapperState::Passthrough);
 
         // Clean PromptReady with no trailing bytes enters Prompt; delayed output drops back.
-        let clean = b"\x1b]7337;bosh;n2;prompt_ready\x07";
+        let clean = b"\x1b]7337;untypo;n2;prompt_ready\x07";
         assert!(process_master_bytes(&mut ctx, clean, &mut out).is_ok());
         assert_eq!(ctx.state, WrapperState::Prompt);
 
@@ -1469,15 +1469,15 @@ mod tests {
     fn decodes_single_line_bracketed_paste_and_yields_multiline_paste() {
         let mut decoder = KeyDecoder::default();
 
-        // Split across chunks: `\x1b[200~mkdir dsoace` then `9/bosh_sil\x1b[201~\t`.
+        // Split across chunks: `\x1b[200~mkdir dsoace` then `9/untypo_sil\x1b[201~\t`.
         let part1 = decoder.decode(b"\x1b[200~mkdir dsoace");
         assert!(part1.is_empty());
 
-        let part2 = decoder.decode(b"9/bosh_sil\x1b[201~\t");
+        let part2 = decoder.decode(b"9/untypo_sil\x1b[201~\t");
         assert_eq!(part2.len(), 2);
         assert_eq!(
             part2.first().map(|k| &k.input),
-            Some(&KeyInput::Paste("mkdir dsoace9/bosh_sil".to_string()))
+            Some(&KeyInput::Paste("mkdir dsoace9/untypo_sil".to_string()))
         );
         assert_eq!(part2.get(1).map(|k| &k.input), Some(&KeyInput::Tab));
 
@@ -1519,7 +1519,7 @@ mod tests {
     fn resolve_bash_from_prefers_4_4_plus_and_respects_override() {
         let nonce = bash_hook::generate_nonce().unwrap_or_else(|_| "0000".to_string());
         let root = std::env::temp_dir().join(format!(
-            "bosh_resolve_bash_{}_{}",
+            "untypo_resolve_bash_{}_{}",
             std::process::id(),
             nonce
         ));
@@ -1593,12 +1593,12 @@ mod tests {
         let mut ctx = test_ctx("n_cwd");
         let mut out = Vec::new();
 
-        let valid = b"\x1b]7337;bosh;n_cwd;cwd;/var/tmp/my%25folder\x07\x1b]7337;bosh;n_cwd;prompt_ready\x07";
+        let valid = b"\x1b]7337;untypo;n_cwd;cwd;/var/tmp/my%25folder\x07\x1b]7337;untypo;n_cwd;prompt_ready\x07";
         assert!(process_master_bytes(&mut ctx, valid, &mut out).is_ok());
         assert_eq!(ctx.cwd, PathBuf::from("/var/tmp/my%folder"));
         assert_eq!(ctx.state, WrapperState::Prompt);
 
-        let forged = b"\x1b]7337;bosh;bad_nonce;cwd;/etc\x07";
+        let forged = b"\x1b]7337;untypo;bad_nonce;cwd;/etc\x07";
         assert!(process_master_bytes(&mut ctx, forged, &mut out).is_ok());
         assert_eq!(ctx.cwd, PathBuf::from("/var/tmp/my%folder"));
     }
