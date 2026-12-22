@@ -58,7 +58,7 @@ Standard Bash `<Tab>` stops working the moment one character in an earlier direc
 
 | Key | Behavior |
 | :--- | :--- |
-| `Tab` | Accepts inline typo fix (`↳` / `⚠`) or path/command completion; yields to Bash if no suggestion exists |
+| `Tab` | Accepts inline typo fix (`↳` / `⚠`) or path/command completion, including a fix for an earlier word (`gti status  ↳ gti → git`); yields to Bash if no suggestion exists |
 | `Tab` × 2 | Opens the compact candidate bar (up to 5 matches) and cycles selections |
 | `→` (at EOL) | Accepts a full-line history ghost suggestion or token prefix completion |
 | `Enter` | Always strips ghost preview and submits **only what you typed** (never auto-applies unaccepted typos) |
@@ -153,7 +153,7 @@ On Linux, `untypo` loads an ephemeral `memfd` rcfile via `--rcfile /proc/self/fd
 
 **Current scope & non-goals:**
 - **Linux & macOS** (`x86_64` and `arm64`): resolves GNU Bash `4.4+` via `UNTYPO_BASH`, `PATH`, `/opt/homebrew/bin/bash`, `/usr/local/bin/bash`, or `/bin/bash`; non-TTY invocations, `-c` commands, and Bash `< 4.4` transparently fall back to raw Bash.
-- Indexes `$PATH` binaries and Bash builtins; dynamic inspection of user-defined shell aliases/functions is planned for `v0.2+`.
+- Knows every command your shell can run: `$PATH` binaries, builtins, aliases, and functions, including ones you add mid-session. Names starting with `_` are left alone.
 - Not a replacement for Bash — your existing `.bashrc`/`.bash_profile`, keybindings, and job control remain authoritative.
 
 ## Build & Test from Source

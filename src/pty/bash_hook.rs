@@ -2,7 +2,8 @@
 //!
 //! Explicitly sources `/etc/bash.bashrc` (or `/etc/bashrc`) and `~/.bashrc` (plus login
 //! profile files when invoked as a login shell), chains `PROMPT_COMMAND`/`PS0`/`PS2`
-//! with a session-unique OSC 7337 nonce, reports `$PWD`, enables bracketed paste,
+//! with a session-unique OSC 7337 nonce, reports `$PWD`, `$PATH`, and the names of
+//! aliases and functions, enables bracketed paste,
 //! and detects unsupported Bash versions (`< 4.4`).
 
 use std::fmt::Write as _;
@@ -94,15 +95,44 @@ __untypo_ps1_start_tag='\[\e]7337;untypo;{nonce};ps1_start\a\]'
 __untypo_ready_tag='\[\e]7337;untypo;{nonce};prompt_ready\a\]'
 __untypo_ps2_tag='\[\e]7337;untypo;{nonce};ps2\a\]'
 
+# Sets __untypo_encoded to $1 with marker-breaking bytes percent-encoded.
+__untypo_encode() {{
+    __untypo_encoded="${{1//%/%25}}"
+    __untypo_encoded="${{__untypo_encoded//$'\007'/%07}}"
+    __untypo_encoded="${{__untypo_encoded//$'\033'/%1B}}"
+    __untypo_encoded="${{__untypo_encoded//$'\n'/%0A}}"
+    __untypo_encoded="${{__untypo_encoded//$'\r'/%0D}}"
+}}
+
+# Reports $2 under the name $1, in chunks that fit the marker size limit.
+__untypo_report() {{
+    local __untypo_rest="$2" __untypo_encoded
+    while [ -n "$__untypo_rest" ]; do
+        __untypo_encode "${{__untypo_rest:0:1000}}"
+        __untypo_rest="${{__untypo_rest:1000}}"
+        printf '\033]7337;untypo;%s;part;%s\007' "$__untypo_nonce" "$__untypo_encoded"
+    done
+    printf '\033]7337;untypo;%s;%s\007' "$__untypo_nonce" "$1"
+}}
+
+__untypo_last_names=''
+__untypo_last_path=''
+
 __untypo_prompt_cmd() {{
     local __untypo_rc=$?
-    local __untypo_cwd="${{PWD:-}}"
-    __untypo_cwd="${{__untypo_cwd//%/%25}}"
-    __untypo_cwd="${{__untypo_cwd//$'\007'/%07}}"
-    __untypo_cwd="${{__untypo_cwd//$'\033'/%1B}}"
-    __untypo_cwd="${{__untypo_cwd//$'\n'/%0A}}"
-    __untypo_cwd="${{__untypo_cwd//$'\r'/%0D}}"
-    printf '\033]7337;untypo;%s;prompt_start\007\033]7337;untypo;%s;cwd;%s\007' "$__untypo_nonce" "$__untypo_nonce" "$__untypo_cwd"
+    local __untypo_encoded __untypo_names
+    __untypo_encode "${{PWD:-}}"
+    printf '\033]7337;untypo;%s;prompt_start\007\033]7337;untypo;%s;cwd;%s\007' "$__untypo_nonce" "$__untypo_nonce" "$__untypo_encoded"
+    if [ "${{PATH:-}}" != "$__untypo_last_path" ]; then
+        __untypo_last_path="${{PATH:-}}"
+        __untypo_report path "$__untypo_last_path"
+    fi
+    # Names starting with `_` are completion helpers; there can be hundreds of them.
+    __untypo_names="$(compgen -A alias -A builtin -A keyword -A function -X '_*' 2>/dev/null)"
+    if [ "$__untypo_names" != "$__untypo_last_names" ]; then
+        __untypo_last_names="$__untypo_names"
+        __untypo_report names "${{__untypo_names//[^[:graph:]]/ }}"
+    fi
     case "${{PS1:-}}" in
         *";$__untypo_nonce;prompt_ready"*) ;;
         *) PS1="$__untypo_ps1_start_tag${{PS1:-}}$__untypo_ready_tag" ;;
@@ -151,6 +181,8 @@ mod tests {
         assert!(non_login.contains("7337;untypo;abc123;cmd_start"));
         assert!(non_login.contains("prompt_ready"));
         assert!(non_login.contains("cwd;%s"));
+        assert!(non_login.contains("part;%s"));
+        assert!(non_login.contains("compgen -A alias"));
         assert!(non_login.contains("local __untypo_rc=$?"));
         assert!(non_login.contains("return \"$__untypo_rc\""));
         assert!(non_login.contains("enable-bracketed-paste on"));
