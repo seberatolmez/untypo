@@ -115,6 +115,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      id-token: write
 
     steps:
       - name: Checkout repository
@@ -129,8 +130,13 @@ jobs:
       - name: Build the package
         run: cargo package --locked
 
-      # The build above runs without the token, so dependencies never see it.
+      # crates.io trusts this workflow file, so no token is stored. The one
+      # issued here is short-lived, and the build above runs without it.
+      - name: Get a temporary crates.io token
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
+
       - name: Upload the package
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked --no-verify
