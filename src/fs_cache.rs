@@ -153,13 +153,7 @@ pub fn read_dir_bounded(dir: &Path, max_entries: usize) -> DirSnapshot {
         }
         let name = entry.file_name().to_string_lossy().into_owned();
         let is_dir = entry.file_type().is_ok_and(|ft| {
-            if ft.is_dir() {
-                true
-            } else if ft.is_symlink() {
-                fs::metadata(entry.path()).is_ok_and(|m| m.is_dir())
-            } else {
-                false
-            }
+            ft.is_dir() || (ft.is_symlink() && fs::metadata(entry.path()).is_ok_and(|m| m.is_dir()))
         });
         entries.push(DirEntryMeta { name, is_dir });
     }
