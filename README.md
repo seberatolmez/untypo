@@ -18,19 +18,25 @@ It is one file under 1 MB for Linux and macOS. It needs no root access, and your
 curl -fsSL https://raw.githubusercontent.com/seberatolmez/untypo/main/install.sh | sh
 ```
 
+Or with Homebrew, on macOS or Linux:
+
+```bash
+brew install seberatolmez/tap/untypo
+```
+
 Then start it in any Bash session:
 
 ```bash
 untypo
 ```
 
-The installer checks the download against its SHA-256 checksum and puts `untypo` in `~/.local/bin`. To start it with every new shell, run the installer with `--init`:
+The install script checks the download against its SHA-256 checksum and puts `untypo` in `~/.local/bin`. To start it with every new shell, run the script with `--init`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/seberatolmez/untypo/main/install.sh | sh -s -- --init
 ```
 
-**On macOS**, install a current Bash first with `brew install bash`. untypo needs Bash 4.4 or newer, and macOS ships 3.2.
+**On macOS**, untypo needs Bash 4.4 or newer, and macOS ships 3.2. Homebrew installs a current one along with untypo. If you use the script, run `brew install bash` first.
 
 [Manual download, auto-start by hand, and uninstalling](docs/install.md)
 
