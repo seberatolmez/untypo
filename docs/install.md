@@ -67,6 +67,8 @@ untypo uninstall
 
 If you installed with Homebrew, run `untypo uninstall` first to remove the auto-start block, then `brew uninstall untypo`.
 
+If you installed with cargo, use `cargo uninstall untypo` instead, and delete the auto-start block from your startup file if you added one.
+
 Add `--dry-run` to see what would be removed, or `--keep-rc` to leave your startup files alone. The installer can do the same:
 
 ```bash
