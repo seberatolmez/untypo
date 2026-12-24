@@ -1,6 +1,6 @@
 [package]
 name = "untypo"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 rust-version = "1.75"
 description = "See the typo fix before you press Enter. For Bash, on Linux and macOS."

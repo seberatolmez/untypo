@@ -24,6 +24,12 @@ Or with Homebrew, on macOS or Linux:
 brew install seberatolmez/tap/untypo
 ```
 
+Or with Rust's package manager:
+
+```bash
+cargo install untypo
+```
+
 Then start it in any Bash session:
 
 ```bash
@@ -36,7 +42,7 @@ The install script checks the download against its SHA-256 checksum and puts `un
 curl -fsSL https://raw.githubusercontent.com/seberatolmez/untypo/main/install.sh | sh -s -- --init
 ```
 
-**On macOS**, untypo needs Bash 4.4 or newer, and macOS ships 3.2. Homebrew installs a current one along with untypo. If you use the script, run `brew install bash` first.
+**On macOS**, untypo needs Bash 4.4 or newer, and macOS ships 3.2. Homebrew installs a current one along with untypo. With the script or cargo, run `brew install bash` first.
 
 [Manual download, auto-start by hand, and uninstalling](docs/install.md)
 
