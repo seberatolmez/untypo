@@ -169,7 +169,7 @@ pub fn perform_uninstall(
             continue;
         }
         let target_str = target.to_string_lossy();
-        if target_str.contains("/Cellar/untypo/") {
+        if target_str.contains(HOMEBREW_KEG) {
             report.notes.push(
                 "untypo appears to be managed by Homebrew; run `brew uninstall untypo` to remove the package."
                     .to_string(),
@@ -192,6 +192,21 @@ pub fn perform_uninstall(
     }
 
     report
+}
+
+/// Path fragment that identifies a binary installed by Homebrew.
+const HOMEBREW_KEG: &str = "/Cellar/untypo/";
+
+/// Follows Homebrew's `bin/untypo` link to the real file in the Cellar.
+///
+/// macOS reports the running executable as the link it was started from, so
+/// without this the link would be deleted instead of being left to `brew`.
+/// Any other path is returned unchanged.
+fn resolve_homebrew_link(exe: PathBuf) -> PathBuf {
+    match fs::canonicalize(&exe) {
+        Ok(real) if real.to_string_lossy().contains(HOMEBREW_KEG) => real,
+        _ => exe,
+    }
 }
 
 fn write_preserving_symlink(path: &Path, content: &str) -> io::Result<()> {
@@ -248,7 +263,7 @@ pub fn run_cli(args: &[String]) -> ExitCode {
         .and_then(|p| fs::canonicalize(p).ok());
 
     if let Some(exe) = current_exe {
-        binary_targets.push(exe);
+        binary_targets.push(resolve_homebrew_link(exe));
     }
 
     if let Some(home) = home_dir.as_deref() {
@@ -483,6 +498,38 @@ mod tests {
             .notes
             .iter()
             .any(|n| n.contains("brew uninstall untypo")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn homebrew_link_is_left_for_brew_to_remove() {
+        let root = temp_test_dir("brew_link");
+        let keg_bin = root.join("Cellar/untypo/0.3.0/bin/untypo");
+        let link = root.join("bin/untypo");
+        assert!(fs::create_dir_all(root.join("Cellar/untypo/0.3.0/bin")).is_ok());
+        assert!(fs::create_dir_all(root.join("bin")).is_ok());
+        assert!(fs::write(&keg_bin, b"fake-bin").is_ok());
+        assert!(std::os::unix::fs::symlink(&keg_bin, &link).is_ok());
+
+        let target = resolve_homebrew_link(link.clone());
+        let report = perform_uninstall(None, &[target], &UninstallOptions::default());
+
+        assert_eq!(report.removed_binaries, [] as [PathBuf; 0]);
+        assert!(report
+            .notes
+            .iter()
+            .any(|n| n.contains("brew uninstall untypo")));
+        assert!(fs::symlink_metadata(&link).is_ok());
+        assert!(keg_bin.exists());
+
+        // A link that has nothing to do with Homebrew is still ours to remove.
+        let other_bin = root.join("other-untypo");
+        let other_link = root.join("bin/other");
+        assert!(fs::write(&other_bin, b"fake-bin").is_ok());
+        assert!(std::os::unix::fs::symlink(&other_bin, &other_link).is_ok());
+        assert_eq!(resolve_homebrew_link(other_link.clone()), other_link);
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
