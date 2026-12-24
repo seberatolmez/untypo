@@ -45,6 +45,11 @@ jobs:
       - name: Run unit and Linux PTY integration tests
         run: cargo test -- --nocapture
 
+      - name: Check the crates.io package
+        run: |
+          cargo package --locked --list
+          cargo publish --locked --dry-run
+
       - name: Build static musl release binary
         run: cargo build --release --target x86_64-unknown-linux-musl
 
